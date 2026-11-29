@@ -1,0 +1,1127 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Weather App</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/5.15.4/css/all.min.css">
+    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+  </head>
+  <body>
+    <div class="container">
+      <div class="search-container">
+        <form id="search-form">
+          <div class="search-input-container">
+            <input type="text" id="city-input" placeholder="Enter city name..." autocomplete="off" required>
+            <button type="submit"><i class="fas fa-search"></i></button>
+            <div id="autocomplete-dropdown" class="autocomplete-dropdown"></div>
+          </div>
+        </form>
+      </div>
+
+      <div class="border">
+        <div class="head">
+          <span id="bars" class="fas fa-bars"></span>
+          <span class="Place"> <span class="city-name"> Bournemouth</span></span>
+          <span id="refresh"><a onClick="manualRefresh();" class="fas fa-sync-alt" title="Click to refresh weather data"></a></span>
+        </div>
+
+        <div class="loader">
+          <div class="spinner"></div>
+        </div>
+
+        <div class="weather-content">
+          <hr>
+          <div class="Icon"></div>
+
+          <div class="maxmin">
+            <span class="tempmaxs"><b>Max</b><br><span class="temp_max"></span> °C</span>
+            <span class="temps"><span class="temp">Please wait...</span> °C</span>
+            <span class="tempmins"><b>Min</b><br><span class="temp_min"></span> °C</span>
+          </div>
+
+          <div class="weather-info">
+            <div class="responsemain">Please wait...</div>
+            <div class="response">Please wait...</div>
+            <div class="Time">Please wait...</div>
+          </div>
+
+
+
+          <div class="last">
+            <div class="Bottom">
+              <b>Humidity</b><br>
+              <img class="image" src="https://cdn-icons-png.flaticon.com/512/728/728093.png"><br>
+              <span class="humidity"></span>%
+            </div>
+            <div class="Bottom">
+              <b>Wind</b><br>
+              <img class="image" src="https://www.shareicon.net/data/2015/09/07/97241_wind_512x512.png"><br>
+              <span class="wind"></span>mph
+            </div>
+            <div class="Bottom">
+              <b>Pressure</b><br>
+              <img class="image" src="https://cdn-icons-png.flaticon.com/512/2299/2299335.png"><br>
+              <span class="Pressure"></span>hPa
+            </div>
+          </div>
+        </div>
+
+        <div class="error-message">
+          <i class="fas fa-exclamation-circle"></i>
+          <p id="error-message-text">City not found. Please check the spelling and try again.</p>
+          <div class="error-actions">
+            <button id="error-close-btn">Try Again</button>
+            <button id="use-default-btn">Use Bournemouth</button>
+            <button id="test-api-btn">Test API</button>
+            <button id="debug-btn">Debug</button>
+          </div>
+        </div>
+      </div>
+    </div>
+<script>
+// Global variables
+let currentCity = localStorage.getItem('lastCity') || 'Bournemouth';
+let autocompleteTimeout; // Variable to store the autocomplete timeout
+let selectedAutocompleteIndex = -1; // Index of selected autocomplete item
+
+// DOM elements
+const searchForm = document.getElementById('search-form');
+const cityInput = document.getElementById('city-input');
+const weatherContent = document.querySelector('.weather-content');
+const errorMessage = document.querySelector('.error-message');
+const loader = document.querySelector('.loader');
+const cityNameDisplay = document.querySelector('.city-name');
+const autocompleteDropdown = document.getElementById('autocomplete-dropdown');
+
+// Initialize the app
+document.addEventListener('DOMContentLoaded', () => {
+    // Set the city input value to the last searched city
+    cityInput.value = currentCity;
+
+    // Load weather data initially
+    loadWeatherData();
+
+    // Add event listener for search form
+    searchForm.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const newCity = cityInput.value.trim();
+        if (newCity) {
+            currentCity = newCity;
+            localStorage.setItem('lastCity', currentCity);
+
+            // Force refresh for the new city
+            loadWeatherData(true);
+
+            // Hide autocomplete dropdown
+            hideAutocomplete();
+        }
+    });
+
+    // Add event listener for error close button
+    document.getElementById('error-close-btn').addEventListener('click', () => {
+        hideError();
+        cityInput.focus();
+    });
+
+    // Add event listener for use default button
+    document.getElementById('use-default-btn').addEventListener('click', () => {
+        currentCity = 'Bournemouth';
+        cityInput.value = currentCity;
+        localStorage.setItem('lastCity', currentCity);
+        hideError();
+        loadWeatherData(true);
+    });
+
+    // Add event listener for test API button
+    document.getElementById('test-api-btn').addEventListener('click', () => {
+        showToast('Testing API connection...');
+
+        // Open the weather API in a new window
+        window.open(`https://weather.regmicode.com/weather-service.php?action=weather&city=${encodeURIComponent(currentCity)}`, '_blank');
+    });
+
+    // Add event listener for debug button
+    document.getElementById('debug-btn').addEventListener('click', () => {
+        showToast('Running diagnostics...');
+
+        // Create a debug report
+        const debugInfo = {
+            currentCity: currentCity,
+            localStorage: {
+                city: localStorage.city,
+                when: localStorage.when,
+                response: localStorage.response,
+                responsemain: localStorage.responsemain
+            },
+            navigator: {
+                userAgent: navigator.userAgent,
+                language: navigator.language,
+                online: navigator.onLine
+            },
+            screen: {
+                width: window.innerWidth,
+                height: window.innerHeight
+            }
+        };
+
+        // Display debug info
+        console.log('Debug Info:', debugInfo);
+
+        // Create a debug popup
+        const debugWindow = window.open('', '_blank');
+        debugWindow.document.write(`
+            <html>
+                <head>
+                    <title>Weather App Debug Info</title>
+                    <style>
+                        body { font-family: Arial, sans-serif; padding: 20px; }
+                        h1 { color: #4facfe; }
+                        pre { background: #f5f5f5; padding: 10px; border-radius: 5px; }
+                    </style>
+                </head>
+                <body>
+                    <h1>Weather App Debug Info</h1>
+                    <p>Current Time: ${new Date().toLocaleString()}</p>
+                    <h2>Debug Data:</h2>
+                    <pre>${JSON.stringify(debugInfo, null, 2)}</pre>
+                    <h2>API Test:</h2>
+                    <p>Testing API for city: ${currentCity}</p>
+                    <iframe src="https://weather.regmicode.com/weather-service.php?action=weather&city=${encodeURIComponent(currentCity)}" style="width: 100%; height: 300px; border: 1px solid #ddd;"></iframe>
+                </body>
+            </html>
+        `);
+    });
+
+    // Add event listener for city input to show autocomplete
+    cityInput.addEventListener('input', () => {
+        const searchTerm = cityInput.value.trim();
+
+        // Clear any existing timeout
+        if (autocompleteTimeout) {
+            clearTimeout(autocompleteTimeout);
+        }
+
+        // Reset selected index
+        selectedAutocompleteIndex = -1;
+
+        // If search term is less than 2 characters, hide autocomplete
+        if (searchTerm.length < 2) {
+            hideAutocomplete();
+            return;
+        }
+
+        // Set a small timeout to avoid making too many requests while typing
+        autocompleteTimeout = setTimeout(() => {
+            fetchCitySuggestions(searchTerm);
+        }, 300);
+    });
+
+    // Add event listener for keyboard navigation in autocomplete
+    cityInput.addEventListener('keydown', (e) => {
+        const items = autocompleteDropdown.querySelectorAll('.autocomplete-item');
+
+        // If dropdown is not visible or empty, do nothing
+        if (!autocompleteDropdown.classList.contains('show') || items.length === 0) {
+            return;
+        }
+
+        // Handle arrow up/down and enter keys
+        switch (e.key) {
+            case 'ArrowDown':
+                e.preventDefault();
+                selectedAutocompleteIndex = Math.min(selectedAutocompleteIndex + 1, items.length - 1);
+                updateSelectedAutocompleteItem();
+                break;
+
+            case 'ArrowUp':
+                e.preventDefault();
+                selectedAutocompleteIndex = Math.max(selectedAutocompleteIndex - 1, -1);
+                updateSelectedAutocompleteItem();
+                break;
+
+            case 'Enter':
+                // If an item is selected, use it
+                if (selectedAutocompleteIndex >= 0) {
+                    e.preventDefault();
+                    selectCity(items[selectedAutocompleteIndex].textContent);
+                }
+                break;
+
+            case 'Escape':
+                hideAutocomplete();
+                break;
+        }
+    });
+
+    // Add event listener to hide autocomplete when clicking outside
+    document.addEventListener('click', (e) => {
+        if (!autocompleteDropdown.contains(e.target) && e.target !== cityInput) {
+            hideAutocomplete();
+        }
+    });
+});
+
+// No auto-refresh functions needed anymore
+
+// Function to fetch city suggestions
+function fetchCitySuggestions(term) {
+    fetch(`https://weather.regmicode.com/weather-service.php?action=suggestions&term=${encodeURIComponent(term)}`)
+        .then(response => response.json())
+        .then(cities => {
+            // If no suggestions, hide dropdown
+            if (cities.length === 0) {
+                hideAutocomplete();
+                return;
+            }
+
+            // Clear existing suggestions
+            autocompleteDropdown.innerHTML = '';
+
+            // Add new suggestions
+            cities.forEach(city => {
+                const item = document.createElement('div');
+                item.className = 'autocomplete-item';
+
+                // Highlight the matching part of the city name
+                const lowerCity = city.toLowerCase();
+                const lowerTerm = term.toLowerCase();
+                const index = lowerCity.indexOf(lowerTerm);
+
+                if (index >= 0) {
+                    const before = city.substring(0, index);
+                    const match = city.substring(index, index + term.length);
+                    const after = city.substring(index + term.length);
+
+                    item.innerHTML = before + '<strong>' + match + '</strong>' + after;
+                } else {
+                    item.textContent = city;
+                }
+
+                // Add click event to select city
+                item.addEventListener('click', () => {
+                    selectCity(city);
+                });
+
+                autocompleteDropdown.appendChild(item);
+            });
+
+            // Show dropdown
+            showAutocomplete();
+        })
+        .catch(err => {
+            console.log('Error fetching city suggestions:', err);
+            hideAutocomplete();
+        });
+}
+
+// Function to show autocomplete dropdown
+function showAutocomplete() {
+    autocompleteDropdown.classList.add('show');
+}
+
+// Function to hide autocomplete dropdown
+function hideAutocomplete() {
+    autocompleteDropdown.classList.remove('show');
+    selectedAutocompleteIndex = -1;
+}
+
+// Function to update selected autocomplete item
+function updateSelectedAutocompleteItem() {
+    const items = autocompleteDropdown.querySelectorAll('.autocomplete-item');
+
+    // Remove selected class from all items
+    items.forEach(item => item.classList.remove('selected'));
+
+    // Add selected class to current item
+    if (selectedAutocompleteIndex >= 0) {
+        items[selectedAutocompleteIndex].classList.add('selected');
+
+        // Scroll to selected item if needed
+        items[selectedAutocompleteIndex].scrollIntoView({ block: 'nearest' });
+    }
+}
+
+// Function to select a city from autocomplete
+function selectCity(city) {
+    cityInput.value = city;
+    currentCity = city;
+    localStorage.setItem('lastCity', currentCity);
+
+    // Hide autocomplete
+    hideAutocomplete();
+
+    // Load weather data for selected city
+    loadWeatherData(true);
+}
+
+// Function for manual refresh via button
+function manualRefresh() {
+    // Animate the refresh icon
+    const refreshIcon = document.querySelector('#refresh a');
+    refreshIcon.classList.add('rotating');
+
+    // Show a toast notification
+    showToast('Refreshing weather data...');
+
+    // Force refresh
+    loadWeatherData(true);
+
+    // Remove the animation after a short delay
+    setTimeout(() => {
+        refreshIcon.classList.remove('rotating');
+    }, 1000);
+}
+
+// Function to show a toast notification
+function showToast(message) {
+    // Check if a toast already exists
+    let toast = document.querySelector('.toast');
+
+    // If not, create one
+    if (!toast) {
+        toast = document.createElement('div');
+        toast.className = 'toast';
+        document.body.appendChild(toast);
+    }
+
+    // Set the message
+    toast.textContent = message;
+
+    // Show the toast
+    toast.classList.add('show');
+
+    // Hide it after 3 seconds
+    setTimeout(() => {
+        toast.classList.remove('show');
+    }, 3000);
+}
+
+// Function to load weather data
+function loadWeatherData(forceRefresh = false) {
+    // Show loader for all refreshes
+    showLoader();
+
+    hideError();
+
+    // Update city name display
+    cityNameDisplay.textContent = currentCity;
+
+    // Show toast notification
+    if (forceRefresh) {
+        showToast('Fetching weather data for ' + currentCity + '...');
+    }
+
+    // Show debug info in console
+    console.log('Fetching weather for:', currentCity);
+
+    // Fetch new data from API with cache-busting parameter
+    fetch(`https://weather.regmicode.com/weather-service.php?action=weather&city=${encodeURIComponent(currentCity)}&t=${Date.now()}`)
+        .then(response => {
+            // Check if response is ok
+            if (!response.ok) {
+                console.error('Network response not ok:', response.status, response.statusText);
+                throw new Error('Network response was not ok: ' + response.status);
+            }
+            return response.json();
+        })
+        .then(response => {
+            // Log the response for debugging
+            console.log('API Response:', response);
+
+            // Check if response is empty
+            if (!response || response.length === 0) {
+                console.error('Empty response from API');
+                showError('Empty response from weather service. Please try again.');
+                return;
+            }
+
+            // Check if response contains error
+            if (response[0] && response[0].error) {
+                console.error('API Error:', response[0].error);
+                showError(response[0].error);
+                return;
+            }
+
+            // Process temperature data
+            const tem = Math.floor(response[0].weather_temperature - 273.15);
+            const max_tem = Math.floor(response[0].weather_temp_max - 273.15);
+            const min_tem = Math.floor(response[0].weather_temp_min - 273.15);
+
+            // Check if we have a timestamp in the response
+            let timeText;
+
+            if (response[0].fresh_data) {
+                // This is fresh data from the API
+                timeText = "Just now";
+            } else if (response[0].timestamp) {
+                // Calculate time difference using the timestamp
+                const dataTime = new Date(response[0].timestamp * 1000);
+                const now = new Date();
+                const secondsAgo = Math.round((now - dataTime)/1000);
+
+                if (secondsAgo < 60) {
+                    timeText = `${secondsAgo} seconds ago`;
+                } else if (secondsAgo < 3600) {
+                    timeText = `${Math.floor(secondsAgo/60)} minutes ago`;
+                } else {
+                    timeText = `${Math.floor(secondsAgo/3600)} hours ago`;
+                }
+            } else {
+                // Fallback if no timestamp is available
+                timeText = "Just now";
+            }
+
+            // Add "Last updated: " prefix
+            timeText = "Last updated: " + timeText;
+
+            // Update UI
+            updateWeatherUI(
+                response[0].weather_description.toUpperCase(),
+                response[0].weather_main.toUpperCase(),
+                response[0].weather_wind,
+                tem,
+                max_tem,
+                min_tem,
+                response[0].weather_pressure,
+                response[0].weather_humidity,
+                `<img class="img" src='http://openweathermap.org/img/w/${response[0].weather_icon}.png'>`,
+                timeText
+            );
+
+            // Update city name with the exact name from the API
+            cityNameDisplay.textContent = response[0].city;
+
+            // Save to localStorage for backup
+            localStorage.response = response[0].weather_description;
+            localStorage.responsemain = response[0].weather_main;
+            localStorage.Wind = response[0].weather_wind;
+            localStorage.temp = tem;
+            localStorage.Min = min_tem;
+            localStorage.Max = max_tem;
+            localStorage.Pressure = response[0].weather_pressure;
+            localStorage.humidity = response[0].weather_humidity;
+            localStorage.Icon = `<img class="img" src='http://openweathermap.org/img/w/${response[0].weather_icon}.png'>`;
+            localStorage.when = Date.now();
+            localStorage.timestamp = response[0].timestamp || Math.floor(Date.now() / 1000);
+            localStorage.city = response[0].city;
+
+            hideLoader();
+            hideError();
+        })
+        .catch(err => {
+            console.error('Fetch error:', err);
+            showError('Network error. Please check your connection and try again.');
+
+            // Try to load from localStorage as fallback
+            if (localStorage.city && localStorage.when) {
+                showToast('Using cached data as fallback');
+
+                setTimeout(() => {
+                    let timeText;
+
+                    if (localStorage.timestamp) {
+                        // Use the stored timestamp
+                        const dataTime = new Date(parseInt(localStorage.timestamp) * 1000);
+                        const now = new Date();
+                        const secondsAgo = Math.round((now - dataTime)/1000);
+
+                        if (secondsAgo < 60) {
+                            timeText = `${secondsAgo} seconds ago`;
+                        } else if (secondsAgo < 3600) {
+                            timeText = `${Math.floor(secondsAgo/60)} minutes ago`;
+                        } else {
+                            timeText = `${Math.floor(secondsAgo/3600)} hours ago`;
+                        }
+                    } else {
+                        // Fallback to using the 'when' property
+                        const secondsAgo = Math.round((Date.now() - parseInt(localStorage.when))/1000);
+
+                        if (secondsAgo < 60) {
+                            timeText = `${secondsAgo} seconds ago`;
+                        } else if (secondsAgo < 3600) {
+                            timeText = `${Math.floor(secondsAgo/60)} minutes ago`;
+                        } else {
+                            timeText = `${Math.floor(secondsAgo/3600)} hours ago`;
+                        }
+                    }
+
+                    // Add "Last updated: " prefix
+                    timeText = "Last updated: " + timeText + " (cached)";
+
+                    updateWeatherUI(
+                        localStorage.response.toUpperCase(),
+                        localStorage.responsemain.toUpperCase(),
+                        localStorage.Wind,
+                        localStorage.temp,
+                        localStorage.Max,
+                        localStorage.Min,
+                        localStorage.Pressure,
+                        localStorage.humidity,
+                        localStorage.Icon,
+                        timeText
+                    );
+
+                    // Update city name
+                    cityNameDisplay.textContent = localStorage.city;
+
+                    hideError();
+                }, 2000);
+            }
+        });
+}
+
+// Function to update the weather UI
+function updateWeatherUI(description, main, wind, temp, maxTemp, minTemp, pressure, humidity, icon, time) {
+    document.querySelector(".response").innerText = description;
+    document.querySelector(".responsemain").innerText = main;
+    document.querySelector(".wind").innerText = wind;
+    document.querySelector(".temp").innerText = temp;
+    document.querySelector(".temp_max").innerText = maxTemp;
+    document.querySelector(".temp_min").innerText = minTemp;
+    document.querySelector(".Pressure").innerText = pressure;
+    document.querySelector(".humidity").innerText = humidity;
+    document.querySelector(".Icon").innerHTML = icon;
+    document.querySelector(".Time").innerText = time;
+}
+
+// Function to show loader
+function showLoader() {
+    loader.style.display = 'flex';
+    weatherContent.style.opacity = '0.5';
+}
+
+// Function to hide loader
+function hideLoader() {
+    loader.style.display = 'none';
+    weatherContent.style.opacity = '1';
+}
+
+// Function to show error message
+function showError(message = null) {
+    const errorText = document.getElementById('error-message-text');
+
+    if (message) {
+        // If the message is a complex object with details, simplify it
+        if (typeof message === 'object' && message.details) {
+            errorText.textContent = message.error || 'An error occurred. Please try again.';
+            console.error('Detailed error:', message.details);
+        } else {
+            errorText.textContent = message;
+        }
+    } else {
+        errorText.textContent = `City "${currentCity}" not found. Please check the spelling and try again.`;
+    }
+
+    // Log the error for debugging
+    console.error('Error shown to user:', errorText.textContent);
+
+    // Show the error message
+    errorMessage.style.display = 'flex';
+    hideLoader();
+    weatherContent.style.opacity = '0.5';
+}
+
+// Function to hide error message
+function hideError() {
+    errorMessage.style.display = 'none';
+    weatherContent.style.opacity = '1';
+}
+</script>
+<!-- CSS  -->
+<style>
+    * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+        font-family: 'Poppins', sans-serif;
+    }
+
+    body {
+        background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+        min-height: 100vh;
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        padding: 20px;
+    }
+
+    .container {
+        width: 100%;
+        max-width: 1200px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 20px;
+    }
+
+    .search-container {
+        width: 100%;
+        max-width: 500px;
+        margin-bottom: 10px;
+    }
+
+    #search-form {
+        width: 100%;
+    }
+
+    .search-input-container {
+        position: relative;
+        display: flex;
+        width: 100%;
+    }
+
+    #city-input {
+        flex: 1;
+        padding: 15px;
+        border: none;
+        border-radius: 30px 0 0 30px;
+        font-size: 16px;
+        box-shadow: 0 4px 10px rgba(0, 0, 0, 0.1);
+        outline: none;
+        z-index: 2;
+    }
+
+    #search-form button {
+        background: #4facfe;
+        color: white;
+        border: none;
+        padding: 0 20px;
+        border-radius: 0 30px 30px 0;
+        cursor: pointer;
+        transition: background 0.3s ease;
+        z-index: 2;
+    }
+
+    #search-form button:hover {
+        background: #00f2fe;
+    }
+
+    .autocomplete-dropdown {
+        position: absolute;
+        top: 100%;
+        left: 0;
+        width: 100%;
+        max-height: 0;
+        overflow: hidden;
+        background: white;
+        border-radius: 0 0 15px 15px;
+        box-shadow: 0 5px 15px rgba(0, 0, 0, 0.1);
+        z-index: 1;
+        transition: max-height 0.3s ease, padding 0.3s ease;
+    }
+
+    .autocomplete-dropdown.show {
+        max-height: 300px;
+        padding: 10px 0;
+    }
+
+    .autocomplete-item {
+        padding: 10px 15px;
+        cursor: pointer;
+        transition: background 0.2s ease;
+    }
+
+    .autocomplete-item:hover {
+        background: #f0f8ff;
+    }
+
+    .autocomplete-item.selected {
+        background: #e6f3ff;
+    }
+
+    .autocomplete-item strong {
+        color: #4facfe;
+        font-weight: 600;
+    }
+
+    .border {
+        color: #333;
+        background: rgba(255, 255, 255, 0.9);
+        width: 100%;
+        max-width: 500px;
+        border-radius: 20px;
+        box-shadow: 0 10px 30px rgba(0, 0, 0, 0.2);
+        margin: auto;
+        overflow: hidden;
+        position: relative;
+        transition: all 0.3s ease;
+    }
+
+    .head {
+        display: grid;
+        grid-template-columns: 10% 80% 10%;
+        padding: 20px 0;
+        background: linear-gradient(to right, #4facfe 0%, #00f2fe 100%);
+        color: white;
+    }
+
+    #bars {
+        font-size: 24px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        transition: transform 0.3s ease;
+    }
+
+    #refresh {
+        font-size: 24px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        transition: all 0.3s ease;
+        position: relative;
+    }
+
+    #refresh::after {
+        content: "Refresh";
+        position: absolute;
+        top: 100%;
+        font-size: 10px;
+        opacity: 0;
+        transition: opacity 0.3s ease;
+    }
+
+    #refresh:hover::after {
+        opacity: 1;
+    }
+
+    #bars:hover {
+        transform: scale(1.2);
+    }
+
+    #refresh:hover {
+        transform: scale(1.2);
+        color: #00f2fe;
+    }
+
+    #refresh a {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+    }
+
+    .Place {
+        text-align: center;
+        font-size: 24px;
+        font-weight: 600;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+    }
+
+    hr {
+        border: none;
+        height: 1px;
+        background: rgba(0, 0, 0, 0.1);
+        margin: 0;
+    }
+
+    .weather-content {
+        padding: 20px;
+        transition: opacity 0.3s ease;
+    }
+
+    .Icon {
+        text-align: center;
+        margin: 10px 0;
+    }
+
+    .img {
+        width: 120px;
+        height: auto;
+        transition: transform 0.3s ease;
+    }
+
+    .img:hover {
+        transform: scale(1.1);
+    }
+
+    .maxmin {
+        display: grid;
+        grid-template-columns: 25% 50% 25%;
+        align-items: center;
+        margin: 10px 0;
+    }
+
+    .tempmaxs, .tempmins {
+        font-size: 16px;
+        text-align: center;
+    }
+
+    .temps {
+        font-size: 60px;
+        text-align: center;
+        font-weight: 600;
+        color: #4facfe;
+    }
+
+    .weather-info {
+        text-align: center;
+        margin: 20px 0;
+    }
+
+    .responsemain {
+        font-size: 28px;
+        font-weight: 600;
+        margin-bottom: 5px;
+    }
+
+    .response {
+        font-size: 16px;
+        color: #666;
+        margin-bottom: 10px;
+    }
+
+    .Time {
+        font-size: 14px;
+        color: #666;
+        margin-top: 15px;
+        padding: 8px 15px;
+        background: #f5f9ff;
+        border-radius: 20px;
+        display: inline-block;
+    }
+
+    .last {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 15px;
+        padding: 10px;
+    }
+
+    .Bottom {
+        background: linear-gradient(135deg, #4facfe 0%, #00f2fe 100%);
+        color: white;
+        text-align: center;
+        padding: 15px 10px;
+        border-radius: 15px;
+        box-shadow: 0 4px 10px rgba(0, 0, 0, 0.1);
+        transition: transform 0.3s ease, box-shadow 0.3s ease;
+    }
+
+    .Bottom:hover {
+        transform: translateY(-5px);
+        box-shadow: 0 7px 15px rgba(0, 0, 0, 0.2);
+    }
+
+    .Bottom b {
+        display: block;
+        margin-bottom: 5px;
+        font-size: 16px;
+    }
+
+    .image {
+        width: 40px;
+        height: 40px;
+        margin: 10px 0;
+    }
+
+    /* Loader */
+    .loader {
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 100%;
+        height: 100%;
+        background: rgba(255, 255, 255, 0.8);
+        display: none;
+        justify-content: center;
+        align-items: center;
+        z-index: 10;
+    }
+
+    .spinner {
+        width: 50px;
+        height: 50px;
+        border: 5px solid rgba(79, 172, 254, 0.2);
+        border-radius: 50%;
+        border-top-color: #4facfe;
+        animation: spin 1s linear infinite;
+    }
+
+    @keyframes spin {
+        0% { transform: rotate(0deg); }
+        100% { transform: rotate(360deg); }
+    }
+
+    /* Error message */
+    .error-message {
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 100%;
+        height: 100%;
+        background: rgba(255, 255, 255, 0.9);
+        display: none;
+        flex-direction: column;
+        justify-content: center;
+        align-items: center;
+        z-index: 10;
+        color: #ff6b6b;
+        text-align: center;
+        padding: 20px;
+    }
+
+    .error-message i {
+        font-size: 50px;
+        margin-bottom: 15px;
+    }
+
+    .error-message p {
+        font-size: 18px;
+        font-weight: 500;
+        margin-bottom: 20px;
+    }
+
+    .error-actions {
+        display: flex;
+        gap: 10px;
+        justify-content: center;
+    }
+
+    #error-close-btn, #use-default-btn {
+        background: #4facfe;
+        color: white;
+        border: none;
+        padding: 10px 20px;
+        border-radius: 30px;
+        font-size: 16px;
+        cursor: pointer;
+        transition: all 0.3s ease;
+        box-shadow: 0 4px 10px rgba(0, 0, 0, 0.1);
+    }
+
+    #use-default-btn {
+        background: #6c757d;
+    }
+
+    #test-api-btn {
+        background: #28a745;
+    }
+
+    #debug-btn {
+        background: #17a2b8;
+        margin-top: 10px;
+    }
+
+    #error-close-btn:hover, #use-default-btn:hover, #test-api-btn:hover, #debug-btn:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 6px 15px rgba(0, 0, 0, 0.15);
+    }
+
+    #error-close-btn:hover {
+        background: #00f2fe;
+    }
+
+    #use-default-btn:hover {
+        background: #5a6268;
+    }
+
+    #test-api-btn:hover {
+        background: #218838;
+    }
+
+    /* Responsive styles */
+    @media only screen and (max-width: 600px) {
+        .border {
+            width: 100%;
+        }
+
+        .Place {
+            font-size: 18px;
+        }
+
+        .temps {
+            font-size: 40px;
+        }
+
+        .responsemain {
+            font-size: 22px;
+        }
+
+        .Bottom b {
+            font-size: 14px;
+        }
+
+        .image {
+            width: 30px;
+            height: 30px;
+        }
+
+        .search-container {
+            width: 90%;
+        }
+
+        #city-input {
+            padding: 12px;
+            font-size: 14px;
+        }
+
+        .autocomplete-item {
+            padding: 8px 12px;
+            font-size: 14px;
+        }
+    }
+
+    @media (max-width: 1000px) and (min-width: 601px) {
+        .border {
+            width: 80%;
+            max-width: 500px;
+        }
+    }
+
+    /* Animations */
+    @keyframes fadeIn {
+        from { opacity: 0; }
+        to { opacity: 1; }
+    }
+
+    .border {
+        animation: fadeIn 0.5s ease;
+    }
+
+    /* Transitions */
+    .weather-content, .error-message, .loader {
+        transition: all 0.3s ease;
+    }
+
+    /* Refresh animation */
+    @keyframes rotate {
+        from { transform: rotate(0deg); }
+        to { transform: rotate(360deg); }
+    }
+
+    .rotating {
+        animation: rotate 1s linear infinite;
+        display: inline-block;
+    }
+
+    /* Toast notification */
+    .toast {
+        position: fixed;
+        bottom: 30px;
+        left: 50%;
+        transform: translateX(-50%) translateY(100px);
+        background: rgba(0, 0, 0, 0.8);
+        color: white;
+        padding: 12px 25px;
+        border-radius: 30px;
+        font-size: 16px;
+        z-index: 1000;
+        opacity: 0;
+        transition: transform 0.3s ease, opacity 0.3s ease;
+    }
+
+    .toast.show {
+        transform: translateX(-50%) translateY(0);
+        opacity: 1;
+    }
+
+
+</style>
+
+  </body>
+</html>

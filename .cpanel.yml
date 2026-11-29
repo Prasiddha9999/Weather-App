@@ -1,0 +1,5 @@
+---
+deployment:
+  tasks:
+    - export LIVE=/home/regmipra/weather.regmicode.com
+    - git archive --format=tar HEAD | tar -x -C $LIVE --exclude=.github --exclude=.cpanel.yml
